@@ -98,7 +98,7 @@ export default function Component() {
                     Your Ideas. <br className="hidden sm:inline" /> Securely Stored. <br className="hidden sm:inline" /> Fully Yours.
                   </h1>
                   <p className="max-w-[600px] text-[#3A3A3C] text-lg md:text-xl lg:text-lg xl:text-xl mx-auto lg:mx-0 leading-relaxed">
-                    NoteDrive empowers you with complete control over your notes, seamlessly integrated and secured within your personal Google Drive.
+                    Take.Notes empowers you with complete control over your notes, seamlessly integrated and secured within your personal Google Drive.
                   </p>
                 </div>
                 <div className="flex flex-col gap-4 sm:flex-row justify-center lg:justify-start">
