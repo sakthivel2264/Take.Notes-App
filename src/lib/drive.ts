@@ -97,3 +97,38 @@ export async function deleteNote(fileId: string, accessToken: string) {
 
   return res.ok
 }
+
+export async function fetchGoogleUserInfo(accessToken: string) {
+  try {
+    const response = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(
+        `Failed to fetch Google user info: ${response.status} - ${JSON.stringify(errorData)}`
+      );
+    }
+
+    const data = await response.json();
+
+    return {
+      sub: data.sub,              // unique Google user ID
+      name: data.name,            // full name
+      givenName: data.given_name, // first name
+      familyName: data.family_name, // last name
+      email: data.email,
+      emailVerified: data.email_verified,
+      picture: data.picture,
+    };
+  } catch (error) {
+    console.error("Error fetching Google user info:", error);
+    throw error;
+  }
+}
+
+
+

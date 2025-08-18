@@ -34,13 +34,13 @@ export async function GET(req: NextRequest) {
   }
 
   // Optional: Get user info
-  const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
-    headers: {
-      Authorization: `Bearer ${tokenData.access_token}`,
-    },
-  })
+  // const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+  //   headers: {
+  //     Authorization: `Bearer ${tokenData.access_token}`,
+  //   },
+  // })
 
-  const userInfo = await userRes.json();
+  // const userInfo = await userRes.json();
 
   (await cookies()).set('access_token', tokenData.access_token, {
     httpOnly: true,
@@ -50,9 +50,9 @@ export async function GET(req: NextRequest) {
   })
 
   // ✅ You now have access_token, refresh_token, and user info
-//   console.log('Access Token:', tokenData.access_token)
-//   console.log('Refresh Token:', tokenData.refresh_token)
-//   console.log('User:', userInfo)
+  // console.log('Access Token:', tokenData.access_token)
+  // console.log('Refresh Token:', tokenData.refresh_token)
+  // console.log('User:', userInfo)
 
   // In a real app, you'd store this in session/cookies/database
   return NextResponse.redirect(new URL('/note', req.url))
