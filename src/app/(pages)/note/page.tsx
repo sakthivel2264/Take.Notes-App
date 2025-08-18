@@ -25,7 +25,6 @@ import {
   Clock,
   FolderOpen,
   Edit3,
-  Mountain,
   X,
   ChevronLeft,
 } from 'lucide-react'
@@ -56,7 +55,7 @@ export default function Dashboard() {
   const [searchTerm, setSearchTerm] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
-  const [showCreateForm, setShowCreateForm] = useState(false)
+  const [showCreateForm, setShowCreateForm] = useState(true)
   const [showEditor, setShowEditor] = useState(false)
   const [isDesktop, setIsDesktop] = useState(false)
 
