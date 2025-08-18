@@ -13,7 +13,6 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { 
@@ -31,6 +30,7 @@ import {
 import { cn } from '@/lib/utils'
 import Image from 'next/image'
 import Link from 'next/link'
+import RichEditor from '@/components/RichEditor'
 
 export default function Dashboard() {
   interface Note {
@@ -161,13 +161,14 @@ export default function Dashboard() {
         accessToken, 
         folderId, 
         `${newTitle} (${timestamp}).txt`, 
-        newContent || 'Start writing your note here...'
+        newContent || `Start writing your note here... or type '/' for commands`
       )
       setNewTitle('')
       setNewContent('')
-      if (!isDesktop) {
-        setShowCreateForm(false)
-      }
+      // if (!isDesktop) {
+      //   setShowCreateForm(true)
+      // }
+      setShowCreateForm(true)
       await refreshNotes()
     } catch (error) {
       console.error('Error creating note:', error)
@@ -276,12 +277,7 @@ export default function Dashboard() {
               </div>
             </CardHeader>
             <CardContent className="p-0">
-              <Textarea
-                className="min-h-screen border-0 rounded-none resize-none focus:ring-0 focus:border-0 p-4"
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Start writing your note..."
-              />
+               <RichEditor documentdata={content} sendDocumentData={setContent}/>
             </CardContent>
           </Card>
         </div>
@@ -344,6 +340,7 @@ export default function Dashboard() {
               </Card>
             )}
 
+
             {/* Create Note Button */}
             <Button
               onClick={() => setShowCreateForm(!showCreateForm)}
@@ -353,6 +350,7 @@ export default function Dashboard() {
             </Button>
           </div>
 
+           
           {/* Collapsible Create Note Form */}
           {!showCreateForm && (
             <Card className="mb-6 shadow-sm border-0 bg-white/60 backdrop-blur-sm">
@@ -373,12 +371,7 @@ export default function Dashboard() {
                     placeholder="Enter note title..."
                     className="border-gray-200"
                   />
-                  <Textarea
-                    value={newContent}
-                    onChange={(e) => setNewContent(e.target.value)}
-                    placeholder="Quick content (optional)..."
-                    className="border-gray-200 min-h-[80px]"
-                  />
+                   <RichEditor documentdata={newContent} sendDocumentData={setNewContent}/>
                   <div className="flex gap-2">
                     <Button
                       onClick={handleCreate}
@@ -517,12 +510,7 @@ export default function Dashboard() {
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <Textarea
-                      className="min-h-[500px] resize-none border-gray-200 focus:border-blue-300 transition-colors"
-                      value={content}
-                      onChange={(e) => setContent(e.target.value)}
-                      placeholder="Start writing your note..."
-                    />
+                    <RichEditor documentdata={content} sendDocumentData={setContent}/>
                     <div className="flex items-center justify-between mt-3 text-sm text-gray-500">
                       <span>{content.length} characters</span>
                       <span>Auto-save disabled</span>
