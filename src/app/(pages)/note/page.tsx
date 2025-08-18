@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState, useCallback, useMemo } from 'react'
 import {
   createNote,
   listNotes,
@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Skeleton } from '@/components/ui/skeleton'
 import { 
   FileText, 
   Plus, 
@@ -26,130 +27,130 @@ import {
   Edit3,
   X,
   ChevronLeft,
+  Loader2,
+  AlertCircle
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Image from 'next/image'
 import Link from 'next/link'
 import RichEditor from '@/components/RichEditor'
+import Loading from '@/components/Loading'
+
+interface Note {
+  id: string
+  name: string
+  modifiedTime?: string
+}
+
+interface UserInfo {
+  name: string
+  email: string
+  picture: string
+}
 
 export default function Dashboard() {
-  interface Note {
-    id: string
-    name: string
-  }
-  interface userInfo {
-    name: string
-    email: string
-    picture: string
-  }
-
+  // States
   const [accessToken, setAccessToken] = useState<string | null>(null)
-  const [userInfo, setUserInfo] = useState<userInfo | null>(null) // Fixed: Changed from array to single object
+  const [userInfo, setUserInfo] = useState<UserInfo | null>(null)
   const [folderId, setFolderId] = useState<string | null>(null)
   const [notes, setNotes] = useState<Note[]>([])
-  const [filteredNotes, setFilteredNotes] = useState<Note[]>([])
   const [content, setContent] = useState('')
+  const [newContent, setNewContent] = useState('')
   const [selectedNote, setSelectedNote] = useState<Note | null>(null)
   const [newTitle, setNewTitle] = useState('')
-  const [newContent, setNewContent] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const [isSaving, setIsSaving] = useState(false)
-  const [showCreateForm, setShowCreateForm] = useState(true)
+  const [showCreateForm, setShowCreateForm] = useState(false)
   const [showEditor, setShowEditor] = useState(false)
   const [isDesktop, setIsDesktop] = useState(false)
 
-  // Handle window resize and check if desktop
-  useEffect(() => {
-    const checkDesktop = () => {
-      setIsDesktop(window.innerWidth >= 768)
-    }
+  // Loading states
+  const [isInitialLoading, setIsInitialLoading] = useState(true)
+  const [isLoadingNotes, setIsLoadingNotes] = useState(false)
+  const [isLoadingNote, setIsLoadingNote] = useState(false)
+  const [isCreating, setIsCreating] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
 
-    // Check initial size
+  // Error states
+  const [error, setError] = useState<string | null>(null)
+
+  // Memoized filtered notes
+  const filteredNotes = useMemo(() => 
+    notes.filter(note =>
+      note.name.toLowerCase().includes(searchTerm.toLowerCase())
+    ), [notes, searchTerm]
+  )
+
+  // Handle window resize
+  useEffect(() => {
+    const checkDesktop = () => setIsDesktop(window.innerWidth >= 768)
     checkDesktop()
-    
-    // Set up resize listener
     window.addEventListener('resize', checkDesktop)
-    
-    // Cleanup
     return () => window.removeEventListener('resize', checkDesktop)
   }, [])
 
-  // Auto-show create form on desktop
+  // Initialize app
   useEffect(() => {
-    if (isDesktop) {
-      setShowCreateForm(true)
-    }
-  }, [isDesktop])
-
-  // Fetch access token from API or localStorage
-  useEffect(() => {
-    const getToken = async () => {
-      setIsLoading(true)
+    const initializeApp = async () => {
+      setIsInitialLoading(true)
+      setError(null)
+      
       try {
+        // Get token
         const res = await fetch('/api/token')
         const data = await res.json()
-        if (data.token) {
-          localStorage.setItem('access_token', data.token)
-          setAccessToken(data.token)
-        } else {
-          const localToken = localStorage.getItem('access_token')
-          if (localToken) setAccessToken(localToken)
-        }
+        
+        const token = data.token || localStorage.getItem('access_token')
+        if (!token) throw new Error('No access token found')
+        
+        localStorage.setItem('access_token', token)
+        setAccessToken(token)
+
+        // Get user info and setup
+        const [userInfo, folderId] = await Promise.all([
+          fetchGoogleUserInfo(token),
+          getOrCreateNotesFolder(token)
+        ])
+
+        setUserInfo(userInfo)
+        setFolderId(folderId)
+
+        // Load notes
+        const { files } = await listNotes(token, folderId)
+        setNotes(files)
+
       } catch (error) {
-        console.error('Error fetching token:', error)
+        console.error('Initialization error:', error)
+        setError('Failed to initialize. Please try refreshing the page.')
       } finally {
-        setIsLoading(false)
+        setIsInitialLoading(false)
       }
     }
 
-    getToken()
+    initializeApp()
   }, [])
 
-  useEffect(() => {
-    const setup = async () => {
-      if (!accessToken) return
-      setIsLoading(true)
-      try {
-        const userInfo = await fetchGoogleUserInfo(accessToken)
-        setUserInfo(userInfo)
-        const folder = await getOrCreateNotesFolder(accessToken)
-        setFolderId(folder)
-        const { files } = await listNotes(accessToken, folder)
-        setNotes(files)
-        setFilteredNotes(files)
-      } catch (error) {
-        console.error('Error setting up notes:', error)
-      } finally {
-        setIsLoading(false)
-      }
-    }
-
-    setup()
-  }, [accessToken])
-
-  // Search functionality
-  useEffect(() => {
-    const filtered = notes.filter(note =>
-      note.name.toLowerCase().includes(searchTerm.toLowerCase())
-    )
-    setFilteredNotes(filtered)
-  }, [searchTerm, notes])
-
-  const refreshNotes = async () => {
+  // Refresh notes
+  const refreshNotes = useCallback(async () => {
     if (!accessToken || !folderId) return
+    
+    setIsLoadingNotes(true)
     try {
       const { files } = await listNotes(accessToken, folderId)
       setNotes(files)
-      setFilteredNotes(files)
     } catch (error) {
       console.error('Error refreshing notes:', error)
+      setError('Failed to load notes')
+    } finally {
+      setIsLoadingNotes(false)
     }
-  }
+  }, [accessToken, folderId])
 
-  const handleCreate = async () => {
-    if (!newTitle || !accessToken || !folderId) return
-    setIsLoading(true)
+  // Create note
+  const handleCreate = useCallback(async () => {
+    if (!newTitle.trim() || !accessToken || !folderId) return
+    
+    setIsCreating(true)
     try {
       const timestamp = new Date().toLocaleDateString('en-US', {
         month: 'short',
@@ -157,61 +158,69 @@ export default function Dashboard() {
         hour: '2-digit',
         minute: '2-digit'
       })
+      
       await createNote(
         accessToken, 
         folderId, 
-        `${newTitle} (${timestamp}).txt`, 
-        newContent || `Start writing your note here... or type '/' for commands`
+        `${newTitle.trim()} (${timestamp}).txt`, 
+        newContent
       )
+      
       setNewTitle('')
-      setNewContent('')
-      // if (!isDesktop) {
-      //   setShowCreateForm(true)
-      // }
-      setShowCreateForm(true)
+      setShowCreateForm(false)
       await refreshNotes()
+      
     } catch (error) {
       console.error('Error creating note:', error)
+      setError('Failed to create note')
     } finally {
-      setIsLoading(false)
+      setIsCreating(false)
     }
-  }
+  }, [newTitle, accessToken, folderId, newContent, refreshNotes])
 
-  const handleLoad = async (file: Note) => {
-    if (!accessToken) return
-    setIsLoading(true)
+  // Load note
+  const handleLoad = useCallback(async (note: Note) => {
+    if (!accessToken || selectedNote?.id === note.id) return
+    
+    setIsLoadingNote(true)
     try {
-      const text = await getNoteContent(file.id, accessToken)
-      setSelectedNote(file)
+      const text = await getNoteContent(note.id, accessToken)
+      setSelectedNote(note)
       setContent(text)
+      
       if (!isDesktop) {
         setShowEditor(true)
       }
     } catch (error) {
       console.error('Error loading note:', error)
+      setError('Failed to load note')
     } finally {
-      setIsLoading(false)
+      setIsLoadingNote(false)
     }
-  }
+  }, [accessToken, selectedNote?.id, isDesktop])
 
-  const handleUpdate = async () => {
+  // Update note
+  const handleUpdate = useCallback(async () => {
     if (!selectedNote || !accessToken) return
+    
     setIsSaving(true)
     try {
       await updateNote(accessToken, selectedNote.id, content)
       await refreshNotes()
     } catch (error) {
       console.error('Error updating note:', error)
+      setError('Failed to save note')
     } finally {
       setIsSaving(false)
     }
-  }
+  }, [selectedNote, accessToken, content, refreshNotes])
 
-  const handleDelete = async () => {
+  // Delete note
+  const handleDelete = useCallback(async () => {
     if (!selectedNote || !accessToken) return
     if (!confirm('Are you sure you want to delete this note?')) return
     
-    setIsLoading(true)
+    setIsDeleting(true)
     try {
       await deleteNote(selectedNote.id, accessToken)
       setSelectedNote(null)
@@ -220,14 +229,54 @@ export default function Dashboard() {
       await refreshNotes()
     } catch (error) {
       console.error('Error deleting note:', error)
+      setError('Failed to delete note')
     } finally {
-      setIsLoading(false)
+      setIsDeleting(false)
+    }
+  }, [selectedNote, accessToken, refreshNotes])
+
+  // Handle content change with debouncing
+  const handleContentChange = useCallback((newContent: string) => {
+    setContent(newContent)
+  }, [])
+
+  // Handle create button click
+  const handleCreateButtonClick = () => {
+    setShowCreateForm(!showCreateForm)
+    // Reset form when closing
+    if (showCreateForm) {
+      setNewTitle('')
     }
   }
 
-  const handleBackToList = () => {
-    setShowEditor(false)
-    setSelectedNote(null)
+  // Initial loading screen
+  if (isInitialLoading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-4 border-[#6366F1] border-t-transparent mx-auto mb-4"></div>
+          <p className="text-gray-600">Setting up your workspace...</p>
+        </div>
+      </div>
+    )
+  }
+
+  // Error screen
+  if (error && !accessToken) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center">
+        <Card className="max-w-md mx-4">
+          <CardContent className="pt-6 text-center">
+            <AlertCircle className="h-12 w-12 text-red-500 mx-auto mb-4" />
+            <h2 className="text-lg font-semibold mb-2">Something went wrong</h2>
+            <p className="text-gray-600 mb-4">{error}</p>
+            <Button onClick={() => window.location.reload()}>
+              Try Again
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    )
   }
 
   return (
@@ -239,7 +288,7 @@ export default function Dashboard() {
             <CardHeader className="sticky top-0 bg-white border-b z-10">
               <div className="flex items-center gap-3">
                 <Button
-                  onClick={handleBackToList}
+                  onClick={() => setShowEditor(false)}
                   variant="ghost"
                   size="sm"
                   className="p-2"
@@ -256,164 +305,187 @@ export default function Dashboard() {
                     onClick={handleUpdate}
                     disabled={isSaving}
                     size="sm"
-                    className="bg-[#6366F1] text-xs px-3"
+                    className="bg-[#6366F1]"
                   >
                     {isSaving ? (
-                      <div className="animate-spin rounded-full h-3 w-3 border border-white border-t-transparent" />
+                      <Loader2 className="h-3 w-3 animate-spin" />
                     ) : (
                       <Save className="h-3 w-3" />
                     )}
                   </Button>
                   <Button
                     onClick={handleDelete}
-                    disabled={isLoading}
+                    disabled={isDeleting}
                     size="sm"
                     variant="destructive"
-                    className="text-xs px-3"
                   >
-                    <Trash2 className="h-3 w-3" />
+                    {isDeleting ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3 w-3" />
+                    )}
                   </Button>
                 </div>
               </div>
             </CardHeader>
             <CardContent className="p-0">
-               <RichEditor documentdata={content} sendDocumentData={setContent}/>
+              <Suspense fallback={<Loading />}>
+                <RichEditor 
+                  documentdata={content} 
+                  sendDocumentData={handleContentChange}
+                />
+              </Suspense>
             </CardContent>
           </Card>
         </div>
       )}
 
-      {/* Desktop/Mobile List View */}
+      {/* Main Dashboard */}
       <div className={cn("p-4 md:p-6", showEditor && !isDesktop && "hidden")}>
         <div className="max-w-7xl mx-auto">
           {/* Header */}
-          <div className="mb-4">
+          <div className="mb-6">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-3">
-                <Link href="/" className="flex items-center justify-center text-[#6366F1] font-extrabold text-xl tracking-tight">
-              <Image
-                src={"/logo.png"}
-                width={35}
-                height={20} 
-                alt={"logo"} 
-                className="brightness-0 saturate-100"
-                style={{
-                  filter: 'invert(42%) sepia(69%) saturate(3458%) hue-rotate(230deg) brightness(99%) contrast(95%)'
-                }}
-              />
-              <span>Take.Notes</span>
-              </Link>
-                  <Badge variant="secondary" className="mt-1 text-xs">
-                    {notes.length} notes
-                  </Badge>
-                <div>
-                </div>
+                <Link href="/" className="flex items-center gap-2 text-[#6366F1] font-extrabold text-xl tracking-tight">
+                  <Image
+                    src="/logo.png"
+                    width={35}
+                    height={20} 
+                    alt="logo" 
+                    className="brightness-0 saturate-100"
+                    style={{
+                      filter: 'invert(42%) sepia(69%) saturate(3458%) hue-rotate(230deg) brightness(99%) contrast(95%)'
+                    }}
+                  />
+                  <span>Take.Notes</span>
+                </Link>
+                <Badge variant="secondary" className="text-xs">
+                  {isLoadingNotes ? (
+                    <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                  ) : null}
+                  {notes.length} notes
+                </Badge>
               </div>
             </div>
-            <p className="text-gray-600 text-sm md:text-base">Create, edit, and manage your notes in Google Drive</p>
+            <p className="text-gray-600 text-sm md:text-base">
+              Create, edit, and manage your notes in Google Drive
+            </p>
           </div>
 
-          {/* User Card + Create Button Row */}
-          <div className="flex items-center justify-between mb-2 ">
+          {/* User Info + Create Button */}
+          <div className="flex items-center gap-4 mb-6">
             {/* User Card */}
-            {userInfo && (
-              <Card className="shadow-sm border-0 bg-white/60 backdrop-blur-sm w-full mr-8">
-                <CardContent>
+            {userInfo ? (
+              <Card className="flex-1 shadow-sm border-0 bg-white/60 backdrop-blur-sm">
+                <CardContent className="py-3">
                   <div className="flex items-center space-x-3">
                     <Image
                       src={userInfo.picture}
                       alt={userInfo.name}
-                      width={"20"}
-                      height={"20"}
+                      width={40}
+                      height={40}
                       className="w-10 h-10 rounded-full object-cover border-2 border-blue-100"
                     />
-                    <div className="flex flex-col truncate">
-                      <span className="text-sm font-semibold text-gray-900 truncate max-w-[200px]">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 truncate">
                         {userInfo.name}
-                      </span>
-                      <span className="text-xs text-gray-600 truncate max-w-[200px]">
+                      </p>
+                      <p className="text-xs text-gray-600 truncate">
                         {userInfo.email}
-                      </span>
+                      </p>
                     </div>
                   </div>
                 </CardContent>
               </Card>
+            ) : (
+              <div className="flex-1">
+                <Skeleton className="h-16 w-full" />
+              </div>
             )}
 
-
-            {/* Create Note Button */}
+            {/* Create Button */}
             <Button
-              onClick={() => setShowCreateForm(!showCreateForm)}
+              onClick={handleCreateButtonClick}
               className="bg-[#6366F1] hover:bg-[#5856F0] rounded-full w-12 h-12 shadow-lg"
+              disabled={isCreating}
             >
-              {!showCreateForm ? <X className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
+              {isCreating ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : showCreateForm ? (
+                <X className="h-5 w-5" />
+              ) : (
+                <Plus className="h-5 w-5" />
+              )}
             </Button>
           </div>
 
-           
-          {/* Collapsible Create Note Form */}
-          {!showCreateForm && (
+          {/* Create Form - Only shows when user clicks plus button */}
+          {showCreateForm && (
             <Card className="mb-6 shadow-sm border-0 bg-white/60 backdrop-blur-sm">
               <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Plus className="h-5 w-5" />
-                    Create New Note
-                  </CardTitle>
-                 
-                </div>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Plus className="h-5 w-5" />
+                  Create New Note
+                </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="space-y-3">
+                <div className="space-y-4">
                   <Input
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="Enter note title..."
                     className="border-gray-200"
+                    onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+                    autoFocus
                   />
-                   <RichEditor documentdata={newContent} sendDocumentData={setNewContent}/>
+                  <RichEditor
+                    documentdata={newContent}
+                    sendDocumentData={setNewContent}
+                    downloadButtonState={true}
+                    />
                   <div className="flex gap-2">
                     <Button
                       onClick={handleCreate}
-                      disabled={!newTitle || isLoading}
+                      disabled={!newTitle.trim() || isCreating}
                       className="bg-[#6366F1] hover:bg-[#5856F0] flex-1"
                     >
-                      {isLoading ? (
-                        <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
+                      {isCreating ? (
+                        <Loader2 className="h-4 w-4 animate-spin mr-2" />
                       ) : (
-                        <>
-                          <Plus className="h-4 w-4 mr-2" />
-                          Create Note
-                        </>
+                        <Plus className="h-4 w-4 mr-2" />
                       )}
+                      Create Note
                     </Button>
-                    {!isDesktop && (
-                      <Button
-                        onClick={() => {
-                          setShowCreateForm(false)
-                          setNewTitle('')
-                          setNewContent('')
-                        }}
-                        variant="outline"
-                      >
-                        Cancel
-                      </Button>
-                    )}
+                    <Button
+                      onClick={() => {
+                        setShowCreateForm(false)
+                        setNewTitle('')
+                      }}
+                      variant="outline"
+                    >
+                      Cancel
+                    </Button>
                   </div>
                 </div>
               </CardContent>
             </Card>
           )}
 
-          {/* Main Content */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {/* Main Content Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Notes List */}
-            <Card className="shadow-sm border-0 bg-white/60 backdrop-blur-sm lg:col-span-1 col-span-full">
+            <Card className="shadow-sm border-0 bg-white/60 backdrop-blur-sm lg:col-span-1">
               <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <FolderOpen className="h-5 w-5" />
-                  Your Notes
-                </CardTitle>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="flex items-center gap-2 text-lg">
+                    <FolderOpen className="h-5 w-5" />
+                    Your Notes
+                  </CardTitle>
+                  {isLoadingNotes && (
+                    <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                  )}
+                </div>
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                   <Input
@@ -429,7 +501,9 @@ export default function Dashboard() {
                   <div className="p-6 text-center text-gray-500">
                     <FileText className="h-12 w-12 mx-auto mb-3 text-gray-300" />
                     <p className="font-medium mb-1">No notes found</p>
-                    <p className="text-sm">Create your first note to get started!</p>
+                    <p className="text-sm">
+                      {notes.length === 0 ? "Create your first note to get started!" : "Try a different search term"}
+                    </p>
                   </div>
                 ) : (
                   <ScrollArea className="h-[400px] md:h-[500px]">
@@ -439,12 +513,17 @@ export default function Dashboard() {
                           key={note.id}
                           onClick={() => handleLoad(note)}
                           className={cn(
-                            "p-4 rounded-lg cursor-pointer transition-all duration-200 group border",
+                            "p-4 rounded-lg cursor-pointer transition-all duration-200 group border relative",
                             selectedNote?.id === note.id
                               ? "bg-blue-50 border-blue-200 shadow-sm"
-                              : "hover:bg-gray-50 border-transparent hover:border-gray-200 active:bg-gray-100"
+                              : "hover:bg-gray-50 border-transparent hover:border-gray-200"
                           )}
                         >
+                          {isLoadingNote && selectedNote?.id === note.id && (
+                            <div className="absolute inset-0 bg-white/50 rounded-lg flex items-center justify-center">
+                              <Loader2 className="h-4 w-4 animate-spin text-[#6366F1]" />
+                            </div>
+                          )}
                           <div className="flex items-center gap-3">
                             <FileText className="h-5 w-5 text-gray-400 group-hover:text-[#6366F1] transition-colors flex-shrink-0" />
                             <div className="flex-1 min-w-0">
@@ -458,7 +537,9 @@ export default function Dashboard() {
                                 </span>
                               </div>
                             </div>
-                            {!isDesktop && <ChevronLeft className="h-4 w-4 text-gray-400 rotate-180" />}
+                            {!isDesktop && (
+                              <ChevronLeft className="h-4 w-4 text-gray-400 rotate-180" />
+                            )}
                           </div>
                         </div>
                       ))}
@@ -469,69 +550,75 @@ export default function Dashboard() {
             </Card>
 
             {/* Desktop Editor */}
-            {selectedNote && isDesktop && (
+            {isDesktop && (
               <div className="lg:col-span-2">
-                <Card className="shadow-sm border-0 bg-white/60 backdrop-blur-sm">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="flex items-center gap-2 text-lg">
-                        <Edit3 className="h-5 w-5" />
-                        <span className="truncate">
-                          {selectedNote.name.replace('.txt', '')}
-                        </span>
-                      </CardTitle>
-                      <div className="flex gap-2">
-                        <Button
-                          onClick={handleUpdate}
-                          disabled={isSaving}
-                          size="sm"
-                          className="bg-[#6366F1] hover:bg-[#4649ef] transition-colors"
-                        >
-                          {isSaving ? (
-                            <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
-                          ) : (
-                            <>
+                {selectedNote ? (
+                  <Card className="shadow-sm border-0 bg-white/60 backdrop-blur-sm">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="flex items-center gap-2 text-lg">
+                          <Edit3 className="h-5 w-5" />
+                          <span className="truncate">
+                            {selectedNote.name.replace('.txt', '')}
+                          </span>
+                        </CardTitle>
+                        <div className="flex gap-2">
+                          <Button
+                            onClick={handleUpdate}
+                            disabled={isSaving}
+                            size="sm"
+                            className="bg-[#6366F1] hover:bg-[#4649ef]"
+                          >
+                            {isSaving ? (
+                              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                            ) : (
                               <Save className="h-4 w-4 mr-2" />
-                              Save
-                            </>
-                          )}
-                        </Button>
-                        <Button
-                          onClick={handleDelete}
-                          disabled={isLoading}
-                          size="sm"
-                          variant="destructive"
-                          className="hover:bg-red-700 transition-colors"
-                        >
-                          <Trash2 className="h-4 w-4 mr-2" />
-                          Delete
-                        </Button>
+                            )}
+                            Save
+                          </Button>
+                          <Button
+                            onClick={handleDelete}
+                            disabled={isDeleting}
+                            size="sm"
+                            variant="destructive"
+                          >
+                            {isDeleting ? (
+                              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                            ) : (
+                              <Trash2 className="h-4 w-4 mr-2" />
+                            )}
+                            Delete
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <RichEditor documentdata={content} sendDocumentData={setContent}/>
-                    <div className="flex items-center justify-between mt-3 text-sm text-gray-500">
-                      <span>{content.length} characters</span>
-                      <span>Auto-save disabled</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-            )}
-
-            {/* Desktop Empty State */}
-            {!selectedNote && isDesktop && (
-              <div className="lg:col-span-2">
-                <Card className="shadow-sm border-0 bg-white/60 backdrop-blur-sm">
-                  <CardContent className="flex items-center justify-center h-[600px]">
-                    <div className="text-center text-gray-500">
-                      <Edit3 className="h-16 w-16 mx-auto mb-4 text-gray-300" />
-                      <h3 className="text-lg font-medium mb-2">Select a note to edit</h3>
-                      <p className="text-sm">Choose a note from the list to start editing</p>
-                    </div>
-                  </CardContent>
-                </Card>
+                    </CardHeader>
+                    <CardContent>
+                      <Suspense fallback={<Loading />}>
+                        <RichEditor 
+                          documentdata={content} 
+                          sendDocumentData={handleContentChange}
+                        />
+                      </Suspense>
+                      <div className="flex items-center justify-between mt-4 text-sm text-gray-500">
+                        <span>{content.length} characters</span>
+                        <span className="flex items-center gap-1">
+                          {isSaving && <Loader2 className="h-3 w-3 animate-spin" />}
+                          {isSaving ? 'Saving...' : 'Auto-save disabled'}
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <Card className="shadow-sm border-0 bg-white/60 backdrop-blur-sm">
+                    <CardContent className="flex items-center justify-center h-[600px]">
+                      <div className="text-center text-gray-500">
+                        <Edit3 className="h-16 w-16 mx-auto mb-4 text-gray-300" />
+                        <h3 className="text-lg font-medium mb-2">Select a note to edit</h3>
+                        <p className="text-sm">Choose a note from the list to start editing</p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
               </div>
             )}
           </div>

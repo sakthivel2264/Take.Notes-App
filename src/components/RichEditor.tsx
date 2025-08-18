@@ -28,9 +28,10 @@ type ChildData = string;
 interface DocEditorProps {
   documentdata: string;
   sendDocumentData: (data: ChildData) => void;
+  downloadButtonState?: boolean
 }
 
-const RichEditor: React.FC<DocEditorProps> = ({ documentdata, sendDocumentData }) => {
+const RichEditor: React.FC<DocEditorProps> = ({ documentdata, sendDocumentData, downloadButtonState=false }) => {
   const editor = useCreateBlockNote({}, []);
 
   const onChange = useCallback(async () => {
@@ -103,6 +104,7 @@ const RichEditor: React.FC<DocEditorProps> = ({ documentdata, sendDocumentData }
       />
       
       {/* Shadcn Dropdown Menu */}
+      {!downloadButtonState && 
       <div className="p-2 flex flex-row-reverse">
         <div>
           <DropdownMenu>
@@ -124,7 +126,7 @@ const RichEditor: React.FC<DocEditorProps> = ({ documentdata, sendDocumentData }
           </DropdownMenuContent>
         </DropdownMenu>
         </div>
-      </div>
+      </div>}
     </div>
   );
 };
