@@ -296,7 +296,10 @@ export default function Dashboard() {
                   <ChevronLeft className="h-5 w-5" />
                 </Button>
                 <div className="flex-1 min-w-0">
-                  <h2 className="font-semibold text-base truncate">
+                  <h2 className="font-semibold text-base leading-tight" style={{ 
+                    wordBreak: 'break-all',
+                    maxWidth: '22ch'
+                  }}>
                     {selectedNote.name.replace('.txt', '')}
                   </h2>
                 </div>
